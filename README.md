@@ -8,7 +8,7 @@ A hackathon-grade full-stack Streamlit application for intelligent inventory man
 
 ```bash
 # 1. Clone the repo
-git clone <your-repo-url>
+git clone "https://github.com/sudhanvapops/warehouse_intel.git"
 cd warehouse_intel
 
 # 2. Install dependencies

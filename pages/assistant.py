@@ -21,7 +21,7 @@ def render(df, inv_metrics, forecast_results, anomaly_df, segments):
 
     # ── LLM config ─────────────────────────────────────────────────────────────
     with st.expander("🔑 Connect LLM API (Optional)"):
-        provider = st.selectbox("Provider", ["Rule-Based (No API)", "Claude (Anthropic)", "OpenAI GPT-4o"])
+        provider = st.selectbox("Provider", ["Rule-Based (No API)","Grok"])
         api_key = ""
         if provider != "Rule-Based (No API)":
             api_key = st.text_input("API Key", type="password", placeholder="Enter your API key…")
@@ -53,10 +53,9 @@ def render(df, inv_metrics, forecast_results, anomaly_df, segments):
 
         if provider == "Rule-Based (No API)":
             answer = rule_based_answer(user_input, context_str, inv_metrics, anomaly_df, df, segments)
-        elif provider == "Claude (Anthropic)" and api_key:
-            answer = ask_llm_api(user_input, context_str, api_key, provider="claude")
-        elif provider == "OpenAI GPT-4o" and api_key:
-            answer = ask_llm_api(user_input, context_str, api_key, provider="openai")
+        
+        elif provider == "Grok" and api_key:
+            answer = ask_llm_api(user_input, context_str, api_key, provider="grok")
         else:
             answer = rule_based_answer(user_input, context_str, inv_metrics, anomaly_df, df, segments)
 
