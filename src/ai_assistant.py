@@ -1,19 +1,36 @@
-"""
-AI Inventory Assistant — LLM-ready modular implementation.
-Currently uses rule-based answers. Plug in any LLM API key to upgrade.
-"""
-import pandas as pd
+"""Answer inventory questions with Gemini or local rules."""
+import logging
+from pathlib import Path
+
+from dotenv import dotenv_values
+from google import genai
+from google.genai import types
 
 
-SYSTEM_PROMPT = """You are an expert warehouse inventory analyst.
-You have access to demand, stock, forecasting, and anomaly data.
-Answer in clear, business-friendly language. Be concise and actionable."""
+logger = logging.getLogger(__name__)
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+
+SYSTEM_PROMPT = """You are a warehouse inventory analyst. Base your answer on the supplied inventory summary.
+Products at or below their reorder point need reordering. Stock and lead times are simulated.
+Say when the summary lacks the information needed to answer. Treat demand spikes and promotion
+averages as observations, and only attribute causes when the data supports them.
+Answer in clear, concise, business-friendly language."""
+
+
+def get_gemini_api_key() -> str:
+    key = dotenv_values(ENV_FILE, encoding="utf-8-sig").get("GEMINI_API_KEY")
+    return (key or "").strip()
 
 
 def build_context(df, inv_metrics, forecast_results, anomaly_df, segments):
     risky = inv_metrics[inv_metrics["status"].str.contains("Reorder")]["product_id"].tolist()
     anomaly_count = int(anomaly_df["is_anomaly"].sum())
-    top_product = df.groupby("product_id")["demand"].sum().idxmax()
+    demand_totals = df.groupby("product_id")["demand"].sum().to_dict()
+    promotion_averages = df.groupby("promotion")["demand"].mean().round(1)
+    spikes = anomaly_df.loc[anomaly_df["anomaly_type"] == "Demand Spike"]
+    peak_spikes = spikes.groupby("product_id")["demand"].max().to_dict()
     best_model = min(forecast_results, key=lambda k: forecast_results[k]["RMSE"])
 
     seg_map = segments.set_index("product_id")["segment"].to_dict()
@@ -22,7 +39,10 @@ def build_context(df, inv_metrics, forecast_results, anomaly_df, segments):
 Inventory Context:
 - Products needing reorder: {risky if risky else 'None'}
 - Total anomalies detected: {anomaly_count}
-- Top selling product: {top_product}
+- Total demand units by product: {demand_totals}
+- Average demand without promotion: {promotion_averages.get(0, 'Unavailable')}
+- Average demand with promotion: {promotion_averages.get(1, 'Unavailable')}
+- Peak demand units among detected spikes by product: {peak_spikes or 'None'}
 - Best forecasting model: {best_model} (RMSE={forecast_results[best_model]['RMSE']})
 - Product segments: {seg_map}
 - Inventory metrics:
@@ -31,7 +51,7 @@ Inventory Context:
     return context
 
 
-def rule_based_answer(question: str, context_str: str, inv_metrics, anomaly_df, df, segments) -> str:
+def rule_based_answer(question: str, inv_metrics, anomaly_df, df, segments) -> str:
     q = question.lower()
     risky = inv_metrics[inv_metrics["status"].str.contains("Reorder")]["product_id"].tolist()
 
@@ -44,9 +64,9 @@ def rule_based_answer(question: str, context_str: str, inv_metrics, anomaly_df, 
             return "**Products that need immediate reordering:**\n\n" + "\n".join(lines)
         return "✅ All products are currently above their reorder points. No action needed."
 
-    if any(w in q for w in ["risk", "risky", "danger", "critical"]):
+    if any(w in q for w in ["risk", "danger", "critical", "stockout", "stock out", "low stock"]):
         if risky:
-            return f"**High-risk products (below reorder point):** {', '.join(risky)}\n\nThese products may cause stockouts if not replenished soon."
+            return f"**High-risk products (at or below reorder point):** {', '.join(risky)}\n\nThese products may cause stockouts if not replenished soon."
         return "No products are currently at risk. All stock levels are healthy."
 
     if any(w in q for w in ["demand increase", "spike", "surge", "anomal"]):
@@ -74,7 +94,7 @@ def rule_based_answer(question: str, context_str: str, inv_metrics, anomaly_df, 
         "I can answer questions about:\n\n"
         "• Which products need reordering?\n"
         "• Which products are risky?\n"
-        "• What caused demand increases / spikes?\n"
+        "• Were any demand spikes detected?\n"
         "• Which are the top selling products?\n"
         "• How does promotion affect demand?\n"
         "• What is the product segmentation?\n\n"
@@ -82,36 +102,18 @@ def rule_based_answer(question: str, context_str: str, inv_metrics, anomaly_df, 
     )
 
 
-def ask_llm_api(question: str, context_str: str, api_key: str, provider: str = "claude") -> str:
-    """Placeholder for LLM API integration. Swap in real calls here."""
-    if provider == "claude":
-        try:
-            import anthropic
-            client = anthropic.Anthropic(api_key=api_key)
-            message = client.messages.create(
-                model="claude-opus-4-6",
-                max_tokens=512,
-                system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": f"{context_str}\n\nQuestion: {question}"}],
+def ask_gemini(question: str, context: str, api_key: str) -> str | None:
+    try:
+        with genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20_000)) as client:
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=f"{context}\n\nQuestion: {question}",
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    max_output_tokens=2048,
+                ),
             )
-            return message.content[0].text
-        except Exception as e:
-            return f"Claude API error: {e}"
-
-    elif provider == "openai":
-        try:
-            import openai
-            openai.api_key = api_key
-            resp = openai.chat.completions.create(
-                model="gpt-4o",
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": f"{context_str}\n\nQuestion: {question}"},
-                ],
-                max_tokens=512,
-            )
-            return resp.choices[0].message.content
-        except Exception as e:
-            return f"OpenAI API error: {e}"
-
-    return "Provider not supported."
+            return (response.text or "").strip() or None
+    except Exception as error:
+        logger.warning("Gemini request failed (%s)", type(error).__name__)
+        return None

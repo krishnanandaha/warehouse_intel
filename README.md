@@ -30,7 +30,7 @@ warehouse_intel/
 ├── requirements.txt
 ├── data/
 │   └── inventory_demand_forecasting_dataset.csv
-├── pages/
+├── views/
 │   ├── dashboard.py           # KPIs & demand visualizations
 │   ├── inventory.py           # Optimization engine
 │   ├── forecasting.py         # ML demand forecasting
@@ -62,7 +62,7 @@ warehouse_intel/
 | Product Segmentation | K-Means (k=3) | Fast / Medium / Slow moving segments |
 | Anomaly Detection | Isolation Forest | Demand spikes, drops, abnormal patterns |
 | What-If Simulator | Parametric recalculation | Instant scenario modeling |
-| AI Assistant | Rule-based + LLM API | Natural language inventory Q&A |
+| AI Assistant | Gemini API + rule-based fallback | Natural language inventory Q&A |
 | Executive Report | Auto-generated Markdown | Downloadable business summary |
 
 ---
@@ -73,7 +73,7 @@ warehouse_intel/
 - **Columns:** date, store_id, product_id, price, promotion, demand
 - **Products:** A, B, C, D
 - **Stores:** 3 stores
-- **Period:** Full year 2024
+- **Period:** January 1 to December 30, 2024
 
 ### Simulated Columns (Assumptions)
 
@@ -84,17 +84,11 @@ warehouse_intel/
 
 ---
 
-## 🤖 AI Assistant — LLM Integration
+## 🤖 AI Assistant
 
-The assistant works out-of-the-box with rule-based intelligence.
+To enable Gemini, copy `.env.example` to `.env` next to `app.py`. Set `GEMINI_API_KEY` to your [Google AI Studio API key](https://aistudio.google.com/apikey), then open **AI Assistant** in the sidebar.
 
-To enable real LLM responses:
-1. Open the **AI Assistant** page
-2. Expand **Connect LLM API**
-3. Select your provider (Claude / OpenAI)
-4. Paste your API key
-
-Supports: **Claude (Anthropic)** · **OpenAI GPT-4o**
+The server sends each question and an inventory summary to Gemini. If the key is missing or Gemini is unavailable, the assistant answers supported inventory questions using local rules.
 
 ---
 
