@@ -1,8 +1,10 @@
+from pathlib import Path
+
 import pandas as pd
 import numpy as np
 import streamlit as st
 
-DATA_PATH = "data/inventory_demand_forecasting_dataset.csv"
+DATA_PATH = Path(__file__).resolve().parents[1] / "data" / "inventory_demand_forecasting_dataset.csv"
 
 @st.cache_data
 def load_data():

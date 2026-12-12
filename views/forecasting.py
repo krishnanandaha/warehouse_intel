@@ -6,7 +6,7 @@ import pandas as pd
 
 def render(df, forecast_results, best_model_name, future_df):
     st.markdown("# 📈 Demand Forecasting")
-    st.markdown("ML models trained on full-year 2024 data. Best model auto-selected by RMSE.")
+    st.markdown("The model with the lowest RMSE supplies the forecast.")
     st.markdown("---")
 
     # ── Model comparison ───────────────────────────────────────────────────────
@@ -44,16 +44,14 @@ def render(df, forecast_results, best_model_name, future_df):
     st.markdown("### 🔮 30-Day Demand Forecast")
     product_filter = st.selectbox("Filter by Product", ["All"] + sorted(future_df["product_id"].unique().tolist()))
 
+    historical_data = df
+    forecast_data = future_df
     if product_filter != "All":
-        plot_future = future_df[future_df["product_id"] == product_filter]
-    else:
-        plot_future = future_df.groupby("date")["predicted_demand"].sum().reset_index()
+        historical_data = df[df["product_id"] == product_filter]
+        forecast_data = future_df[future_df["product_id"] == product_filter]
 
-    # Historical
-    if product_filter != "All":
-        hist = df[df["product_id"] == product_filter].groupby("date")["demand"].sum().reset_index()
-    else:
-        hist = df.groupby("date")["demand"].sum().reset_index()
+    hist = historical_data.groupby("date")["demand"].sum().reset_index()
+    plot_future = forecast_data.groupby("date")["predicted_demand"].sum().reset_index()
 
     fig_fc = go.Figure()
     fig_fc.add_trace(go.Scatter(
@@ -61,8 +59,7 @@ def render(df, forecast_results, best_model_name, future_df):
         name="Historical Demand", line=dict(color="#4f9dff", width=1.5),
     ))
     fig_fc.add_trace(go.Scatter(
-        x=plot_future["date"] if "date" in plot_future.columns else plot_future.index,
-        y=plot_future["predicted_demand"] if "predicted_demand" in plot_future.columns else plot_future.values,
+        x=plot_future["date"], y=plot_future["predicted_demand"],
         name=f"Forecast ({best_model_name})",
         line=dict(color="#ff6b6b", width=2, dash="dash"),
     ))
@@ -76,4 +73,5 @@ def render(df, forecast_results, best_model_name, future_df):
 
     # ── Forecast table ─────────────────────────────────────────────────────────
     with st.expander("📄 View Forecast Data"):
-        st.dataframe(future_df[["date","store_id","product_id","predicted_demand"]].round(1), use_container_width=True)
+        table = future_df[["date", "store_id", "product_id", "predicted_demand"]]
+        st.dataframe(table.round({"predicted_demand": 1}), use_container_width=True)

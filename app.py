@@ -1,8 +1,21 @@
+import os
+import sys
+from functools import partial
+
 import streamlit as st
-import pandas as pd
-import sys, os
+
 sys.path.insert(0, os.path.dirname(__file__))
 
+from views import (
+    anomalies,
+    assistant,
+    dashboard,
+    forecasting,
+    inventory,
+    report,
+    segmentation,
+    simulator,
+)
 from src.data_loader import load_data, get_summary_stats
 from src.inventory_optimizer import compute_inventory_metrics
 from src.forecasting import train_and_evaluate, forecast_future
@@ -73,55 +86,47 @@ st.session_state["feature_cols"] = feature_cols
 st.session_state["future_df"] = future_df
 
 # ── Sidebar navigation ─────────────────────────────────────────────────────────
-with st.sidebar:
-    st.markdown("## 🏭 Warehouse Intel")
-    st.markdown("---")
-    page = st.radio(
-        "Navigate",
-        ["📊 Dashboard",
-         "📦 Inventory Optimization",
-         "📈 Demand Forecasting",
-         "🔵 Product Segmentation",
-         "🚨 Anomaly Detection",
-         "⚙️ What-If Simulator",
-         "🤖 AI Assistant",
-         "📋 Executive Report"],
-        label_visibility="collapsed",
-    )
-    st.markdown("---")
-    st.caption("Dataset: 4,380 records · 4 Products · 3 Stores · Full Year 2024")
-    st.caption("Simulated: Current Stock, Lead Time")
+page = st.navigation({
+    "🏭 Warehouse Intel": [
+        st.Page(
+            partial(dashboard.render, df, stats, anomaly_df),
+            title="Dashboard", icon="📊", default=True,
+        ),
+        st.Page(
+            partial(inventory.render, df, inv_metrics),
+            title="Inventory Optimization", icon="📦", url_path="inventory",
+        ),
+        st.Page(
+            partial(forecasting.render, df, forecast_results, best_model_name, future_df),
+            title="Demand Forecasting", icon="📈", url_path="forecasting",
+        ),
+        st.Page(
+            partial(segmentation.render, df, segments),
+            title="Product Segmentation", icon="🔵", url_path="segmentation",
+        ),
+        st.Page(
+            partial(anomalies.render, anomaly_df),
+            title="Anomaly Detection", icon="🚨", url_path="anomalies",
+        ),
+        st.Page(
+            partial(simulator.render, df, inv_metrics),
+            title="What-If Simulator", icon="⚙️", url_path="simulator",
+        ),
+        st.Page(
+            partial(assistant.render, df, inv_metrics, forecast_results, anomaly_df, segments),
+            title="AI Assistant", icon="🤖", url_path="assistant",
+        ),
+        st.Page(
+            partial(report.render, df, stats, inv_metrics, forecast_results, anomaly_df, segments),
+            title="Executive Report", icon="📋", url_path="report",
+        ),
+    ],
+})
 
-
-# ── Route pages ────────────────────────────────────────────────────────────────
-if page == "📊 Dashboard":
-    from pages import dashboard
-    dashboard.render(df, stats, anomaly_df)
-
-elif page == "📦 Inventory Optimization":
-    from pages import inventory
-    inventory.render(df, inv_metrics)
-
-elif page == "📈 Demand Forecasting":
-    from pages import forecasting
-    forecasting.render(df, forecast_results, best_model_name, future_df)
-
-elif page == "🔵 Product Segmentation":
-    from pages import segmentation
-    segmentation.render(df, segments)
-
-elif page == "🚨 Anomaly Detection":
-    from pages import anomalies
-    anomalies.render(anomaly_df)
-
-elif page == "⚙️ What-If Simulator":
-    from pages import simulator
-    simulator.render(df, inv_metrics)
-
-elif page == "🤖 AI Assistant":
-    from pages import assistant
-    assistant.render(df, inv_metrics, forecast_results, anomaly_df, segments)
-
-elif page == "📋 Executive Report":
-    from pages import report
-    report.render(df, stats, inv_metrics, forecast_results, anomaly_df, segments)
+first_date, last_date = df["date"].min(), df["date"].max()
+st.sidebar.caption(
+    f"{len(df):,} records · {stats['total_products']} products · {stats['total_stores']} stores · "
+    f"{first_date:%Y-%m-%d} to {last_date:%Y-%m-%d}"
+)
+st.sidebar.caption("Simulated: Current Stock, Lead Time")
+page.run()

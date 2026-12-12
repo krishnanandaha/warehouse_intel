@@ -1,13 +1,12 @@
 import streamlit as st
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from src.ai_assistant import rule_based_answer, build_context, ask_llm_api
+
+from src.ai_assistant import ask_gemini, build_context, get_gemini_api_key, rule_based_answer
 
 
 EXAMPLE_QUESTIONS = [
     "Which products should be reordered?",
     "Which products are risky?",
-    "What caused demand spikes?",
+    "Were any demand spikes detected?",
     "Which are the top selling products?",
     "How does promotion affect demand?",
     "What is the product segmentation?",
@@ -16,18 +15,11 @@ EXAMPLE_QUESTIONS = [
 
 def render(df, inv_metrics, forecast_results, anomaly_df, segments):
     st.markdown("# 🤖 AI Inventory Assistant")
-    st.markdown("Ask natural language questions about your inventory. Powered by rule-based intelligence + optional LLM API.")
-    st.markdown("---")
-
-    # ── LLM config ─────────────────────────────────────────────────────────────
-    with st.expander("🔑 Connect LLM API (Optional)"):
-        provider = st.selectbox("Provider", ["Rule-Based (No API)","Grok"])
-        api_key = ""
-        if provider != "Rule-Based (No API)":
-            api_key = st.text_input("API Key", type="password", placeholder="Enter your API key…")
-        st.caption("Without an API key, the assistant uses smart rule-based responses from the dataset.")
-
-    context_str = build_context(df, inv_metrics, forecast_results, anomaly_df, segments)
+    api_key = get_gemini_api_key()
+    if api_key:
+        st.caption("Gemini is enabled for inventory questions.")
+    else:
+        st.caption("Using local inventory rules. Enable Gemini with GEMINI_API_KEY in the server's .env file.")
 
     # ── Chat history ───────────────────────────────────────────────────────────
     if "chat_history" not in st.session_state:
@@ -51,13 +43,16 @@ def render(df, inv_metrics, forecast_results, anomaly_df, segments):
     if user_input:
         st.session_state.chat_history.append({"role": "user", "content": user_input})
 
-        if provider == "Rule-Based (No API)":
-            answer = rule_based_answer(user_input, context_str, inv_metrics, anomaly_df, df, segments)
-        
-        elif provider == "Grok" and api_key:
-            answer = ask_llm_api(user_input, context_str, api_key, provider="grok")
-        else:
-            answer = rule_based_answer(user_input, context_str, inv_metrics, anomaly_df, df, segments)
+        answer = None
+        if api_key:
+            context = build_context(df, inv_metrics, forecast_results, anomaly_df, segments)
+            with st.spinner("Gemini is preparing a response…"):
+                answer = ask_gemini(user_input, context, api_key)
+            if not answer:
+                st.warning("Gemini couldn't answer this question. Using local inventory rules.")
+
+        if not answer:
+            answer = rule_based_answer(user_input, inv_metrics, anomaly_df, df, segments)
 
         st.session_state.chat_history.append({"role": "assistant", "content": answer})
 
